@@ -132,6 +132,7 @@ ${C_BOLD}dev${C_OFF} — control the always-on Mac Mini
   ${C_BOLD}dev shell${C_OFF}               a plain login shell, no tmux
   ${C_BOLD}dev status${C_OFF}              quick health summary
   ${C_BOLD}dev pair${C_OFF}                wire Syncthing to the Mini, both ends
+  ${C_BOLD}dev pair nas${C_OFF}            share ~/Documents/documents with the NAS (introducer)
   ${C_BOLD}dev doctor${C_OFF}              full check of every link, with remedies
   ${C_BOLD}dev preflight${C_OFF}           before going offline: pull everything down
   ${C_BOLD}dev land${C_OFF}                after coming back: push up, catch the Mini up

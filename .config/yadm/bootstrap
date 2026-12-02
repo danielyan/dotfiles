@@ -493,6 +493,8 @@ if command_exists syncthing; then
     # Pairing needs the other machine reachable over ssh, which bootstrap
     # cannot guarantee, so it is a separate explicit step.
     echo_warn "Once Tailscale is up and the Mini is reachable: dev pair"
+    # ~/Documents/documents comes from the NAS, which introduces the other Macs.
+    echo_warn "On the home network: dev pair nas (documents; grants Full Disk Access check)"
 fi
 
 ## Server mode: what needs a person #########################

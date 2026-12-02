@@ -955,5 +955,63 @@ check "a missing tool is still missing under -v" "syncthing not installed" "$out
 check_rc "and pair stops" 1 "$rc"
 rm -rf "$vb"
 
+echo "pair nas: definitions"
+pn() { DEV_HOST=mini HOME="$HOME" bash -c '. "$HOME/.local/lib/dev/pair.sh"; '"$1" 2>/dev/null; }
+pn '_docs_folder_json MYID NASID' > "$stub_dir/docs.json"
+if python3 -c "import json; json.load(open('$stub_dir/docs.json'))" 2>/dev/null; then
+    printf '  ✓ documents folder json is valid json\n'; pass=$((pass+1))
+else
+    printf '  ✗ documents folder json is not valid json\n'; fail=$((fail+1))
+fi
+dval() { python3 -c "import json;d=json.load(open('$stub_dir/docs.json'));print(d$1)" 2>/dev/null; }
+check "documents folder id"                          "documents"  "$(dval "['id']")"
+check "documents path is ~/Documents/documents"      "$HOME/Documents/documents" "$(dval "['path']")"
+check "documents is send & receive on a Mac"         "sendreceive" "$(dval "['type']")"
+check "documents keeps conflict copies (maxConflicts 10)" "10"    "$(dval "['maxConflicts']")"
+check "documents watches for changes"                "True"       "$(dval "['fsWatcherEnabled']")"
+check "documents is shared with the NAS"             "NASID"      "$(dval "['devices'][1]['deviceID']")"
+check "no versioning on the Macs (the NAS keeps them)" "''"       "$(python3 -c "import json;print(repr(json.load(open('$stub_dir/docs.json'))['versioning']['type']))")"
+check "the NAS is added as introducer"   '"introducer":true'  "$(pn '_device_json NASID synology true')"
+check "other devices still are not"      '"introducer":false' "$(pn '_device_json PEER mini')"
+ign=$(pn '_docs_stignore')
+check "ignore file drops .DS_Store"      "(?d).DS_Store" "$ign"
+check "ignore file drops AppleDouble"    "(?d)._*"       "$ign"
+check "ignore file skips the NAS's thumbnails" "@eaDir"  "$ign"
+pn '_nas_register_script DEV-ID-123 "Levs Air"' > "$stub_dir/reg.py"
+if python3 -c "import ast; ast.parse(open('$stub_dir/reg.py').read())" 2>/dev/null; then
+    printf '  ✓ NAS registration script is valid python\n'; pass=$((pass+1))
+else
+    printf '  ✗ NAS registration script does not parse\n'; fail=$((fail+1))
+fi
+check "registration names this device"   'dev_id, name, folder = "DEV-ID-123", "Levs Air", "documents"' "$(cat "$stub_dir/reg.py")"
+refute "registration never deletes"      "DELETE" "$(cat "$stub_dir/reg.py")"
+out=$(DEV_NAS_CONFIG=/nonexistent DEV_NAS_ID= DEV_NAS_SSH= "$DEV" pair nas 2>&1); rc=$?
+check "pair nas without a NAS config says how to get it" "yadm decrypt" "$out"
+check_rc "and exits 1" 1 "$rc"
+check "NAS settings load from the config file" "someone@10.0.0.9" \
+      "$(printf 'DEV_NAS_ID=X\nDEV_NAS_SSH=someone@10.0.0.9\n' > "$stub_dir/nas.env"; DEV_NAS_CONFIG="$stub_dir/nas.env" pn 'echo "$DEV_NAS_SSH"')"
+check "the environment overrides the file" "from-env" \
+      "$(DEV_NAS_SSH=from-env DEV_NAS_CONFIG="$stub_dir/nas.env" pn 'echo "$DEV_NAS_SSH"')"
+out=$("$DEV" pair bogus 2>&1); rc=$?
+check "pair rejects an unknown argument" "takes nothing, or 'nas'" "$out"
+check_rc "with exit 1" 1 "$rc"
+
+echo "doctor: documents"
+dr() { bash -c '. "$HOME/.local/lib/dev/doctor.sh"; area=documents; pass=0; warn=0; fail=0
+       _p() { echo "PASS $1"; }; _w() { echo "WARN $1"; }; _f() { echo "FAIL $1 → ${2:-}"; }
+       _documents_report "$1" "$2"' _ "$@" 2>&1; }
+export DEV_NAS_ID=TEST-NAS-ID
+NASJ='{"type":"sendreceive","devices":[{"deviceID":"ME"},{"deviceID":"TEST-NAS-ID"}]}'
+check "missing folder points at dev pair nas"     "FAIL ~/Documents/documents not in syncthing → dev pair nas" "$(dr '' '')"
+check "not shared with the NAS is a failure"      "FAIL documents not shared with the NAS" "$(dr '{"type":"sendreceive","devices":[{"deviceID":"ME"}]}' '{}')"
+out=$(dr "$NASJ" '{"error":"open /Users/x/Documents/documents: operation not permitted","localFiles":0}')
+check "a privacy block names Full Disk Access"    "Full Disk Access" "$out"
+out=$(dr "$NASJ" '{"error":"","localFiles":1688}')
+check "healthy folder passes with its file count" "PASS documents readable (1688 files)" "$out"
+check "and passes the NAS check"                  "PASS documents shared with the NAS" "$out"
+refute "and raises nothing"                       "FAIL" "$out"
+check "send-only is flagged"                      "WARN documents folder is 'sendonly'" \
+      "$(dr "${NASJ/sendreceive/sendonly}" '{"error":"","localFiles":3}')"
+
 printf '\n%d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]

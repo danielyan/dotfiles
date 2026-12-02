@@ -46,6 +46,32 @@ done'
 
 _cf_field() { printf '%s\n' "$1" | awk -v k="$2" '$1 == k { print $2 }'; }
 
+# The documents folder: shared with the NAS and readable. Pure — takes the
+# folder config and db status as JSON (empty if missing), reports via _p/_f/_w.
+_documents_report() { # $1=folder json  $2=status json
+    local nas="${DEV_NAS_ID:-$(sed -n 's/^DEV_NAS_ID=//p' "$HOME/.config/dev/nas.env" 2>/dev/null)}" facts
+    if [ -z "$1" ]; then
+        _f "~/Documents/documents not in syncthing" "dev pair nas"; return 0
+    fi
+    facts=$(python3 -c '
+import json, sys
+f = json.loads(sys.argv[1]); s = json.loads(sys.argv[2] or "{}")
+print("nas", int(any(d["deviceID"] == sys.argv[3] for d in f.get("devices", []))))
+print("type", f.get("type", ""))
+print("error", (s.get("error") or "").replace(" ", "_") or "-")
+print("files", s.get("localFiles", 0))' "$1" "${2:-}" "$nas" 2>/dev/null)
+    [ "$(_cf_field "$facts" nas)" = 1 ] && _p "documents shared with the NAS" \
+        || _f "documents not shared with the NAS" "dev pair nas"
+    case "$(_cf_field "$facts" error)" in
+        -) _p "documents readable ($(_cf_field "$facts" files) files)" ;;
+        *not_permitted*) _f "syncthing cannot read ~/Documents/documents" \
+            "Full Disk Access for $(readlink -f "$(type -P syncthing)" 2>/dev/null || echo syncthing), then: brew services restart syncthing" ;;
+        *) _f "documents folder error: $(_cf_field "$facts" error | tr '_' ' ')" "check $SYNCTHING_API" ;;
+    esac
+    [ "$(_cf_field "$facts" type)" = sendreceive ] \
+        || _w "documents folder is '$(_cf_field "$facts" type)', not send & receive" "set Folder Type to Send & Receive"
+}
+
 # One check, one line: `[area] message ✓`, the mark last so the messages line
 # up after the tag, and a failure's remedy on the line below.
 #   _doctor_line <area> ok|warn|fail <message> [remedy]
@@ -319,6 +345,16 @@ dev_doctor() {
     [ "${conflicts:-0}" -gt 0 ] \
         && _w "$conflicts syncthing conflict file(s) in ~/.claude" "keep the larger, delete the rest" \
         || _p "no sync conflicts"
+
+    _area documents
+    if have syncthing && curl -sf -m 3 -o /dev/null "$SYNCTHING_API/rest/noauth/health"; then
+        local dkey dstatus dfolder
+        dkey=$(sed -n 's:.*<apikey>\(.*\)</apikey>.*:\1:p' \
+            "$HOME/Library/Application Support/Syncthing/config.xml" 2>/dev/null | head -1)
+        dfolder=$(curl -sf -m 5 -H "X-API-Key: $dkey" "$SYNCTHING_API/rest/config/folders/documents" 2>/dev/null)
+        dstatus=$(curl -sf -m 5 -H "X-API-Key: $dkey" "$SYNCTHING_API/rest/db/status?folder=documents" 2>/dev/null)
+        _documents_report "$dfolder" "$dstatus"
+    fi
 
     _area shell
     if have atuin; then

@@ -7,3 +7,4 @@ projects/.env
 .config/fresco/credentials.json
 .config/dev/repos
 .config/flib/config.toml
+.config/dev/nas.env
